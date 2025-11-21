@@ -1,0 +1,60 @@
+[
+  {
+    "id": "altering_course_starboard",
+    "pattern": "S",
+    "description": "I am altering my course to STARBOARD"
+  },
+  {
+    "id": "altering_course_port",
+    "pattern": "SS",
+    "description": "I am altering my course to PORT"
+  },
+  {
+    "id": "operating_astern_propulsion",
+    "pattern": "SSS",
+    "description": "I am operating ASTERN propulsion"
+  },
+  {
+    "id": "turning_fully_round_starboard",
+    "pattern": "SSSS",
+    "description": "I am turning fully round to STARBOARD"
+  },
+  {
+    "id": "turning_fully_round_port",
+    "pattern": "SSSSL",
+    "description": "I am turning fully round to PORT"
+  },
+  {
+    "id": "danger_or_unclear_intentions",
+    "pattern": "SSSSS",
+    "description": "I do not understand your intentions; keep clear",
+    "gap_scale": 0.5
+  },
+  {
+    "id": "underway_or_blind_bend",
+    "pattern": "L",
+    "description": "I am about to get underway / enter the fairway or I am approaching a blind bend"
+  },
+  {
+    "id": "unable_to_manoeuvre",
+    "pattern": "LSS",
+    "description": "I am unable to manoeuvre (not under command)"
+  },
+  {
+    "id": "overtake_on_starboard",
+    "pattern": "LLS",
+    "description": "I intend to overtake you on your STARBOARD side"
+  },
+  {
+    "id": "overtake_on_port",
+    "pattern": "LLSS",
+    "description": "I intend to overtake you on your PORT side"
+  },
+  {
+    "id": "agreement_to_be_overtaken",
+    "pattern": "LSLS",
+    "description": "I agree to be overtaken"
+  }
+]
+
+

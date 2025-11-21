@@ -1,0 +1,91 @@
+# Ship horn dataset generator
+
+This repository turns the manoeuvring and warning signals from the COLREGs
+summary (short/long blasts plus the table you shared) into synthetic sound
+clips that you can feed into a model.
+
+It contains:
+
+- `signals.json` – every signal in the briefing (pattern + description).
+- `generate_signals.py` – synthesiser/CLI that randomises horn timbre,
+  duration, loudness, vibrato and noise for each blast, then writes
+  labelled `.wav` files and (optionally) a JSONL manifest.
+
+The defaults mirror the timing hints from the slide: short ≈1 s, long
+≈5.5 s, 1 s gaps. The danger signal gets a tighter gap to mimic the
+“rapid” five-blast call.
+
+## Quick start
+
+```bash
+cd /Users/angelincalu/Code/sounds
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python generate_signals.py --count 50 --output output --manifest manifest.jsonl
+```
+
+That command produces 50 randomised takes for every signal, stores them
+under `output/<signal-id>/<signal-id>_0001.wav`, and logs the per-blast
+metadata to `manifest.jsonl`.
+
+## CLI reference
+
+```
+python generate_signals.py [options]
+```
+
+Key options:
+
+- `--signal altering_course_port --signal turn...` → limit generation to
+  specific IDs (defaults to all signals defined in `signals.json`).
+- `--count 200` → number of variations per selected signal.
+- `--output ./dataset` → root folder for `.wav` files.
+- `--manifest ./dataset/manifest.jsonl` → write one JSON record per clip
+  (path, pattern, actual durations, carrier frequencies, vibrato, etc.).
+- `--seed 1234` → make the run deterministic.
+- `--short-duration / --long-duration / --gap-duration` → override the
+  baseline timing in seconds.
+- `--duration-jitter` (fraction), `--frequency-min/max`, `--amplitude-jitter`,
+  `--noise-std`, `--attack-time`, `--decay-factor`, `--vibrato-*` options let
+  you stretch the synthesiser’s behaviour to taste.
+
+Run `python generate_signals.py -h` to see every flag.
+
+## Extending or tweaking the patterns
+
+`signals.json` drives everything. Each entry accepts:
+
+- `id` – file/manifest prefix.
+- `description` – human-readable label (propagated into the manifest).
+- `pattern` – combination of `S` (short ≈1 s) and `L` (long ≈5.5 s).
+- `gap_scale` (optional) – multiplier applied to the global gap (used for
+  the “rapid” danger signal so it sounds tighter).
+
+Update or add entries if you need alternative timings (e.g. country-specific
+signals) and rerun the generator; no code changes required.
+
+## Output structure & metadata
+
+- Hierarchical folder (`output/<signal-id>/file.wav`) keeps classes separate.
+- Audio is mono, 32‑bit float by default, peak-normalised to the requested
+  level (0.95).
+- `manifest.jsonl` (optional) is newline-delimited JSON. Each record lists:
+  `file`, `signal_id`, `pattern`, `gap_scale`, `sample_rate`, and a `blasts`
+  array containing the true duration/frequency/amplitude/vibrato params used
+  for every blast inside the clip. Handy for audits or downstream labels.
+
+## Ideas for further augmentation
+
+- Mix in real-world background beds (wind, sea, harbour) by adding
+  pre-recorded loops after generation.
+- Apply EQ, convolution reverb, or doppler-ish pitch sweeps in a DAW or
+  downstream script, using the manifest to keep provenance.
+- Export spectrograms (`librosa`, `torchvision`) if the target model prefers
+  images over waveforms.
+
+Feel free to adjust the synthesiser (e.g. add harmonics, envelopes,
+filtering) – the CLI surfaces the most important levers, and the code is
+small enough to tune quickly.
+
+

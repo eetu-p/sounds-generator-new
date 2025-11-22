@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import pathlib
 from dataclasses import dataclass
 
@@ -40,6 +42,29 @@ class SynthSettings:
     duration_rnd_max: float = 1.0
     gap_rnd_min: float = -0.5
     gap_rnd_max: float = 1.0
+    ambient_bed_std: float = 0.0
+    ambient_lowpass_alpha: float = 0.25
+
+
+@dataclass
+class OverlaySettings:
+    probability: float = 0.0
+    max_overlays: int = 0
+    gain_min: float = 0.2
+    gain_max: float = 0.7
+
+
+@dataclass
+class DatasetSettings:
+    vessel_ids: tuple[str, ...]
+    split_thresholds: tuple[tuple[str, float], ...]
+    split_seed: str
+
+
+@dataclass(frozen=True)
+class AmbientClip:
+    path: pathlib.Path
+    audio: np.ndarray
 
 
 def load_signals(path: pathlib.Path, spec_bundle: SpecBundle) -> list[dict]:
@@ -64,6 +89,52 @@ def load_signals(path: pathlib.Path, spec_bundle: SpecBundle) -> list[dict]:
     return signals
 
 
+def resample_audio_mono(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    if orig_sr == target_sr:
+        return audio.astype(np.float32, copy=False)
+    duration = audio.shape[0] / orig_sr
+    target_len = max(1, int(round(duration * target_sr)))
+    orig_times = np.linspace(0, duration, audio.shape[0], endpoint=False)
+    target_times = np.linspace(0, duration, target_len, endpoint=False)
+    resampled = np.interp(target_times, orig_times, audio)
+    return resampled.astype(np.float32)
+
+
+def load_ambient_clips(directory: pathlib.Path, sample_rate: int) -> list[AmbientClip]:
+    if not directory.exists():
+        raise SpecValidationError(f"Ambient directory does not exist: {directory}")
+
+    clips: list[AmbientClip] = []
+    for path in sorted(directory.rglob("*.wav")):
+        data, sr = sf.read(path, dtype="float32")
+        mono = resample_audio_mono(np.asarray(data), sr, sample_rate)
+        peak = np.max(np.abs(mono))
+        if peak > 0:
+            mono = mono / peak
+        clips.append(AmbientClip(path=path.resolve(), audio=mono))
+
+    if not clips:
+        raise SpecValidationError(f"No ambient .wav files found under {directory}")
+
+    return clips
+
+
+def sample_ambient_snippet(
+    pool: list[AmbientClip], length: int, rng: np.random.Generator
+) -> tuple[np.ndarray, AmbientClip, int]:
+    clip = pool[int(rng.integers(0, len(pool)))]
+    audio = clip.audio
+    if audio.shape[0] < length:
+        repeats = math.ceil(length / audio.shape[0])
+        audio = np.tile(audio, repeats)
+    start_max = max(0, audio.shape[0] - length)
+    start = int(rng.integers(0, start_max + 1)) if start_max > 0 else 0
+    snippet = audio[start : start + length].copy()
+    return snippet, clip, start
+
+
 def apply_fractional_jitter(value: float, fraction: float, rng: np.random.Generator) -> float:
     if fraction <= 0:
         return value
@@ -80,6 +151,60 @@ def apply_relative_rnd(
     scale = 1.0 + rng.uniform(low, high)
     scale = max(0.05, scale)
     return value * scale
+
+
+def generate_ambient_bed(samples: int, cfg: SynthSettings, rng: np.random.Generator):
+    if cfg.ambient_bed_std <= 0 or samples <= 0:
+        return None
+    bed = rng.normal(0.0, cfg.ambient_bed_std, samples)
+    alpha = max(0.0, min(1.0, cfg.ambient_lowpass_alpha))
+    if alpha == 0.0:
+        return bed
+    filtered = np.empty_like(bed)
+    prev = 0.0
+    for idx, sample in enumerate(bed):
+        prev = alpha * sample + (1.0 - alpha) * prev
+        filtered[idx] = prev
+    return filtered
+
+
+def deterministic_hash_float(key: str, seed: str) -> float:
+    blob = f"{seed}:{key}".encode("utf-8")
+    digest = hashlib.sha1(blob).digest()
+    return int.from_bytes(digest[:8], byteorder="big") / (2**64 - 1)
+
+
+def assign_split_from_cfg(key: str, dataset_cfg: DatasetSettings) -> str:
+    value = deterministic_hash_float(key, dataset_cfg.split_seed)
+    for split_name, threshold in dataset_cfg.split_thresholds:
+        if value < threshold:
+            return split_name
+    return dataset_cfg.split_thresholds[-1][0]
+
+
+def assign_vessel(key: str, dataset_cfg: DatasetSettings) -> str:
+    choices = dataset_cfg.vessel_ids
+    idx = int(deterministic_hash_float(key, dataset_cfg.split_seed) * len(choices))
+    return choices[idx % len(choices)]
+
+
+def build_split_thresholds(train: float, val: float, test: float) -> tuple[tuple[str, float], ...]:
+    ratios = [
+        ("train", train),
+        ("val", val),
+        ("test", test),
+    ]
+    positive = [(name, max(0.0, ratio)) for name, ratio in ratios if ratio > 0]
+    total = sum(ratio for _, ratio in positive)
+    if total <= 0:
+        raise SystemExit("At least one dataset split must have a positive ratio.")
+    thresholds: list[tuple[str, float]] = []
+    cumulative = 0.0
+    for name, ratio in positive:
+        cumulative += ratio / total
+        thresholds.append((name, min(1.0, cumulative)))
+    thresholds[-1] = (thresholds[-1][0], 1.0)
+    return tuple(thresholds)
 
 
 def synthesize_blast(
@@ -259,6 +384,101 @@ def parse_args() -> argparse.Namespace:
         default=1.0,
         help="Upper bound for multiplicative gap randomness.",
     )
+    parser.add_argument(
+        "--overlay-probability",
+        type=float,
+        default=0.0,
+        help="Chance (0-1) of layering extra vessel signals into a clip.",
+    )
+    parser.add_argument(
+        "--overlay-max-signals",
+        type=int,
+        default=0,
+        help="Maximum number of additional vessels to mix when overlaying.",
+    )
+    parser.add_argument(
+        "--overlay-gain-min",
+        type=float,
+        default=0.15,
+        help="Minimum gain multiplier applied to overlay horns.",
+    )
+    parser.add_argument(
+        "--overlay-gain-max",
+        type=float,
+        default=0.55,
+        help="Maximum gain multiplier applied to overlay horns.",
+    )
+    parser.add_argument(
+        "--ambient-dir",
+        type=pathlib.Path,
+        help="Optional directory of ambient .wav beds to mix under each clip.",
+    )
+    parser.add_argument(
+        "--ambient-min-gain",
+        type=float,
+        default=0.02,
+        help="Minimum gain multiplier applied to ambient beds.",
+    )
+    parser.add_argument(
+        "--ambient-max-gain",
+        type=float,
+        default=0.1,
+        help="Maximum gain multiplier applied to ambient beds.",
+    )
+    parser.add_argument(
+        "--ambient-bed-std",
+        type=float,
+        default=0.0,
+        help="STD for synthetic ambient beds when no files are provided.",
+    )
+    parser.add_argument(
+        "--ambient-bed-alpha",
+        type=float,
+        default=0.25,
+        help="Low-pass alpha (0-1) for smoothing synthetic ambient beds.",
+    )
+    parser.add_argument(
+        "--fleet-size",
+        type=int,
+        default=8,
+        help="Number of synthetic vessel IDs to sample from.",
+    )
+    parser.add_argument(
+        "--vessel-id",
+        dest="vessel_ids",
+        action="append",
+        help="Explicit vessel identifier (repeat to add more).",
+    )
+    parser.add_argument(
+        "--vessel-prefix",
+        type=str,
+        default="vessel",
+        help="Prefix used when generating vessel identifiers.",
+    )
+    parser.add_argument(
+        "--split-train",
+        type=float,
+        default=0.8,
+        help="Train split ratio (used for deterministic hashing).",
+    )
+    parser.add_argument(
+        "--split-val",
+        type=float,
+        default=0.1,
+        help="Validation split ratio.",
+    )
+    parser.add_argument(
+        "--split-test",
+        type=float,
+        default=0.1,
+        help="Test split ratio.",
+    )
+    parser.add_argument(
+        "--split-seed",
+        type=str,
+        default="colreg-dataset",
+        help="Seed phrase used for deterministic split/vessel assignment.",
+    )
     return parser.parse_args()
 
 
@@ -291,6 +511,51 @@ def main() -> None:
         raise SystemExit("Duration randomness lower bound must be greater than -1.")
     if gap_rnd_min <= -1.0:
         raise SystemExit("Gap randomness lower bound must be greater than -1.")
+    if not 0.0 <= args.overlay_probability <= 1.0:
+        raise SystemExit("Overlay probability must lie within [0, 1].")
+    if args.overlay_max_signals < 0:
+        raise SystemExit("Overlay max signals must be non-negative.")
+    if args.overlay_gain_min < 0 or args.overlay_gain_max < 0:
+        raise SystemExit("Overlay gain range must be non-negative.")
+    if args.overlay_gain_min > args.overlay_gain_max:
+        raise SystemExit("Overlay min gain cannot exceed max gain.")
+    if args.fleet_size <= 0 and not args.vessel_ids:
+        raise SystemExit("Fleet size must be positive when no explicit vessel ids are given.")
+    if args.ambient_min_gain < 0 or args.ambient_max_gain < 0:
+        raise SystemExit("Ambient gains must be non-negative.")
+    if args.ambient_min_gain > args.ambient_max_gain:
+        raise SystemExit("Ambient min gain cannot exceed max gain.")
+    if args.ambient_bed_std < 0:
+        raise SystemExit("Ambient bed STD must be non-negative.")
+    if not 0.0 <= args.ambient_bed_alpha <= 1.0:
+        raise SystemExit("Ambient bed alpha must lie within [0, 1].")
+    split_ratios = (args.split_train, args.split_val, args.split_test)
+    if any(r < 0 for r in split_ratios):
+        raise SystemExit("Split ratios must be non-negative.")
+    vessel_ids: tuple[str, ...]
+    if args.vessel_ids:
+        deduped = list(dict.fromkeys(args.vessel_ids))
+        if not deduped:
+            raise SystemExit("At least one vessel id must remain after de-duplication.")
+        vessel_ids = tuple(deduped)
+    else:
+        vessel_ids = tuple(
+            f"{args.vessel_prefix}_{idx + 1:04d}" for idx in range(args.fleet_size)
+        )
+
+    split_thresholds = build_split_thresholds(*split_ratios)
+    dataset_cfg = DatasetSettings(
+        vessel_ids=vessel_ids,
+        split_thresholds=split_thresholds,
+        split_seed=args.split_seed,
+    )
+
+    overlay_cfg = OverlaySettings(
+        probability=args.overlay_probability,
+        max_overlays=args.overlay_max_signals,
+        gain_min=args.overlay_gain_min,
+        gain_max=args.overlay_gain_max,
+    )
 
     cfg = SynthSettings(
         sample_rate=args.sample_rate,
@@ -313,7 +578,42 @@ def main() -> None:
         duration_rnd_max=duration_rnd_max,
         gap_rnd_min=gap_rnd_min,
         gap_rnd_max=gap_rnd_max,
+        ambient_bed_std=args.ambient_bed_std,
+        ambient_lowpass_alpha=args.ambient_bed_alpha,
     )
+
+    ambient_pool: list[AmbientClip] | None = None
+    if args.ambient_dir:
+        try:
+            ambient_pool = load_ambient_clips(args.ambient_dir, args.sample_rate)
+        except SpecValidationError as exc:
+            raise SystemExit(f"Ambient loading error: {exc}") from exc
+
+    spec_catalog = list(spec_bundle.signals.values())
+    overlay_enabled = overlay_cfg.probability > 0 and overlay_cfg.max_overlays > 0
+    ambient_file_enabled = (
+        ambient_pool is not None and args.ambient_max_gain > 0 and len(ambient_pool) > 0
+    )
+    ambient_synth_enabled = cfg.ambient_bed_std > 0
+
+    augmentation_info = {
+        "duration_jitter": cfg.duration_jitter,
+        "duration_rnd_range": [cfg.duration_rnd_min, cfg.duration_rnd_max],
+        "gap_rnd_range": [cfg.gap_rnd_min, cfg.gap_rnd_max],
+        "frequency_range": [cfg.frequency_min, cfg.frequency_max],
+        "amplitude_jitter": cfg.amplitude_jitter,
+        "noise_std": cfg.noise_std,
+        "vibrato_rate_range": [cfg.vibrato_rate_min, cfg.vibrato_rate_max],
+        "vibrato_depth_range": [cfg.vibrato_depth_min, cfg.vibrato_depth_max],
+        "overlay_probability": overlay_cfg.probability,
+        "overlay_max_signals": overlay_cfg.max_overlays,
+        "overlay_gain_range": [overlay_cfg.gain_min, overlay_cfg.gain_max],
+        "ambient_dir": str(args.ambient_dir.resolve()) if args.ambient_dir else None,
+        "ambient_gain_range": [args.ambient_min_gain, args.ambient_max_gain],
+        "ambient_bed_std": cfg.ambient_bed_std,
+        "ambient_bed_alpha": cfg.ambient_lowpass_alpha,
+        "fleet_size": len(dataset_cfg.vessel_ids),
+    }
 
     rng = np.random.default_rng(args.seed)
 
@@ -334,20 +634,97 @@ def main() -> None:
                     gap_scale=spec.gap_scale,
                 )
                 assert_instance_matches_spec(metadata, spec)
+                overlays_meta: list[dict] = []
+                if overlay_enabled and rng.random() < overlay_cfg.probability:
+                    overlay_count = int(rng.integers(1, overlay_cfg.max_overlays + 1))
+                    for _ in range(overlay_count):
+                        overlay_spec = spec_catalog[int(rng.integers(0, len(spec_catalog)))]
+                        overlay_audio, overlay_blasts = synthesize_pattern(
+                            overlay_spec.pattern,
+                            cfg=cfg,
+                            rng=rng,
+                            gap_scale=overlay_spec.gap_scale,
+                        )
+                        assert_instance_matches_spec(overlay_blasts, overlay_spec)
+                        start_sample = int(rng.integers(0, max(1, audio.shape[0])))
+                        end_sample = start_sample + overlay_audio.shape[0]
+                        if end_sample > audio.shape[0]:
+                            audio = np.pad(audio, (0, end_sample - audio.shape[0]))
+                        gain = (
+                            rng.uniform(overlay_cfg.gain_min, overlay_cfg.gain_max)
+                            if overlay_cfg.gain_max > 0
+                            else 1.0
+                        )
+                        audio[start_sample:end_sample] += overlay_audio * gain
+                        overlays_meta.append(
+                            {
+                                "signal_id": overlay_spec.id,
+                                "pattern": overlay_spec.pattern,
+                                "category": overlay_spec.category,
+                                "rule": overlay_spec.rule,
+                                "start_seconds": start_sample / cfg.sample_rate,
+                                "gain": gain,
+                                "blasts": overlay_blasts,
+                            }
+                        )
+
+                ambient_events: list[dict] = []
+                if ambient_file_enabled:
+                    snippet, ambient_clip, ambient_start = sample_ambient_snippet(
+                        ambient_pool, audio.shape[0], rng  # type: ignore[arg-type]
+                    )
+                    gain = rng.uniform(args.ambient_min_gain, args.ambient_max_gain)
+                    audio = audio + snippet * gain
+                    ambient_events.append(
+                        {
+                            "type": "file",
+                            "file": str(ambient_clip.path),
+                            "gain": gain,
+                            "start_seconds": ambient_start / cfg.sample_rate,
+                        }
+                    )
+                if ambient_synth_enabled:
+                    bed = generate_ambient_bed(audio.shape[0], cfg, rng)
+                    if bed is not None:
+                        audio = audio + bed
+                        ambient_events.append(
+                            {
+                                "type": "synthetic",
+                                "std": cfg.ambient_bed_std,
+                                "alpha": cfg.ambient_lowpass_alpha,
+                            }
+                        )
+
+                peak = np.max(np.abs(audio))
+                if peak > 0:
+                    audio = (cfg.target_peak / peak) * audio
+
                 filename = f"{signal['id']}_{idx + 1:04d}.wav"
                 filepath = signal_dir / filename
                 sf.write(filepath, audio, cfg.sample_rate)
 
                 if manifest_handle:
+                    clip_key = f"{signal['id']}::{idx + 1:04d}"
+                    vessel_id = assign_vessel(clip_key, dataset_cfg)
+                    split = assign_split_from_cfg(vessel_id, dataset_cfg)
+                    clip_duration = audio.shape[0] / cfg.sample_rate
                     record = {
                         "file": str(filepath.resolve()),
                         "signal_id": signal["id"],
                         "description": signal["description"],
+                        "label": signal["description"],
                         "pattern": spec.pattern,
+                        "tokens": list(spec.pattern),
                         "gap_scale": spec.gap_scale,
                         "category": signal["category"],
                         "rule": signal["rule"],
                         "sequence_seconds": list(spec.sequence_seconds),
+                        "clip_duration": clip_duration,
+                        "vessel_id": vessel_id,
+                        "split": split,
+                        "augmentation": augmentation_info,
+                        "overlays": overlays_meta,
+                        "ambient": ambient_events or None,
                         "sample_rate": cfg.sample_rate,
                         "blasts": metadata,
                     }

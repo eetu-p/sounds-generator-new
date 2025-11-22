@@ -36,6 +36,10 @@ class SynthSettings:
     decay_factor: float = 0.78
     noise_std: float = 0.004
     target_peak: float = 0.95
+    duration_rnd_min: float = -0.5
+    duration_rnd_max: float = 1.0
+    gap_rnd_min: float = -0.5
+    gap_rnd_max: float = 1.0
 
 
 def load_signals(path: pathlib.Path, spec_bundle: SpecBundle) -> list[dict]:
@@ -65,6 +69,17 @@ def apply_fractional_jitter(value: float, fraction: float, rng: np.random.Genera
         return value
     spread = value * fraction
     return max(0.05, rng.normal(loc=value, scale=spread / 2))
+
+
+def apply_relative_rnd(
+    value: float, low: float, high: float, rng: np.random.Generator
+) -> float:
+    if value <= 0 or (low == 0 and high == 0):
+        return value
+    low, high = sorted((low, high))
+    scale = 1.0 + rng.uniform(low, high)
+    scale = max(0.05, scale)
+    return value * scale
 
 
 def synthesize_blast(
@@ -106,6 +121,9 @@ def synthesize_pattern(
     for idx, symbol in enumerate(pattern):
         base_duration = cfg.short_duration if symbol == "S" else cfg.long_duration
         duration = apply_fractional_jitter(base_duration, cfg.duration_jitter, rng)
+        duration = apply_relative_rnd(
+            duration, cfg.duration_rnd_min, cfg.duration_rnd_max, rng
+        )
         frequency = rng.uniform(cfg.frequency_min, cfg.frequency_max)
         amplitude = max(0.2, 1.0 + rng.normal(0, cfg.amplitude_jitter))
         vibrato_rate = rng.uniform(cfg.vibrato_rate_min, cfg.vibrato_rate_max)
@@ -132,7 +150,11 @@ def synthesize_pattern(
         )
 
         if idx != len(pattern) - 1:
-            gap_samples = max(1, int(cfg.sample_rate * cfg.gap_duration * gap_scale))
+            gap_seconds = cfg.gap_duration * gap_scale
+            gap_seconds = apply_relative_rnd(
+                gap_seconds, cfg.gap_rnd_min, cfg.gap_rnd_max, rng
+            )
+            gap_samples = max(1, int(cfg.sample_rate * gap_seconds))
             segments.append(np.zeros(gap_samples, dtype=np.float64))
 
     audio = np.concatenate(segments)
@@ -202,6 +224,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--long-duration", type=float, default=5.5)
     parser.add_argument("--gap-duration", type=float, default=1.0)
     parser.add_argument("--duration-jitter", type=float, default=0.08)
+    parser.add_argument(
+        "--duration-rnd-min",
+        type=float,
+        default=-0.5,
+        help="Lower bound for multiplicative duration randomness (value > -1).",
+    )
+    parser.add_argument(
+        "--duration-rnd-max",
+        type=float,
+        default=1.0,
+        help="Upper bound for multiplicative duration randomness.",
+    )
     parser.add_argument("--frequency-min", type=float, default=160.0)
     parser.add_argument("--frequency-max", type=float, default=210.0)
     parser.add_argument("--amplitude-jitter", type=float, default=0.12)
@@ -213,6 +247,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--vibrato-rate-max", type=float, default=6.5)
     parser.add_argument("--vibrato-depth-min", type=float, default=0.01)
     parser.add_argument("--vibrato-depth-max", type=float, default=0.03)
+    parser.add_argument(
+        "--gap-rnd-min",
+        type=float,
+        default=-0.5,
+        help="Lower bound for multiplicative gap randomness (value > -1).",
+    )
+    parser.add_argument(
+        "--gap-rnd-max",
+        type=float,
+        default=1.0,
+        help="Upper bound for multiplicative gap randomness.",
+    )
     return parser.parse_args()
 
 
@@ -237,6 +283,15 @@ def main() -> None:
         if not signals:
             raise SystemExit("Signal filter excluded every entry.")
 
+    duration_rnd_min, duration_rnd_max = sorted(
+        (args.duration_rnd_min, args.duration_rnd_max)
+    )
+    gap_rnd_min, gap_rnd_max = sorted((args.gap_rnd_min, args.gap_rnd_max))
+    if duration_rnd_min <= -1.0:
+        raise SystemExit("Duration randomness lower bound must be greater than -1.")
+    if gap_rnd_min <= -1.0:
+        raise SystemExit("Gap randomness lower bound must be greater than -1.")
+
     cfg = SynthSettings(
         sample_rate=args.sample_rate,
         short_duration=args.short_duration,
@@ -254,6 +309,10 @@ def main() -> None:
         vibrato_rate_max=args.vibrato_rate_max,
         vibrato_depth_min=args.vibrato_depth_min,
         vibrato_depth_max=args.vibrato_depth_max,
+        duration_rnd_min=duration_rnd_min,
+        duration_rnd_max=duration_rnd_max,
+        gap_rnd_min=gap_rnd_min,
+        gap_rnd_max=gap_rnd_max,
     )
 
     rng = np.random.default_rng(args.seed)

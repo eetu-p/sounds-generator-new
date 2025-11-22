@@ -53,6 +53,8 @@ Key options:
 - `--duration-jitter` (fraction), `--frequency-min/max`, `--amplitude-jitter`,
   `--noise-std`, `--attack-time`, `--decay-factor`, `--vibrato-*` options let
   you stretch the synthesiser’s behaviour to taste.
+- `--duration-rnd-min/max` and `--gap-rnd-min/max` → per-blast/gap uniform
+  multipliers added on top of the COLREG timings (defaults -0.5/+1 → 0.5×–2×).
 
 Run `python generate_signals.py -h` to see every flag.
 
@@ -68,7 +70,8 @@ is `data/specs/colreg_map.json`. Each entry in `signals.json` accepts:
   now taken from the spec map (edit `colreg_map.json` to change it).
 
 Update the spec map if you need alternative timings or pattern approvals; the
-generator validates every manifest row against it before writing datasets.
+generator validates every manifest row against it before writing datasets, then
+applies the configurable RND scaling so no two clips share identical spacing.
 
 ## Output structure & metadata
 

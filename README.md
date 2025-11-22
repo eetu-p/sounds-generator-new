@@ -12,6 +12,8 @@ It contains:
 - `generate_signals.py` – synthesiser/CLI that randomises horn timbre,
   duration, loudness, vibrato and noise for each blast, then writes
   labelled `.wav` files and (optionally) a JSONL manifest.
+- `signals/features.py` – feature extraction + augmentation stack that turns
+  waveform clips into cached log-mel tensors for model training.
 
 The defaults mirror the timing hints from the slide: short ≈1 s, long
 ≈5.5 s, 1 s gaps. The danger signal gets a tighter gap to mimic the
@@ -98,6 +100,38 @@ Each manifest record now captures everything needed for downstream training:
   synthetic noise bed that was injected.
 - `clip_duration`, `sample_rate`, `blasts` – exact waveform length and the
   per-blast parameters that hit the synthesiser.
+
+## Feature extraction & augmentation
+
+- `signals/features.py` exposes `FeatureExtractor`, `FeatureConfig`, and
+  `AugmentationConfig`. Audio is loaded through `soundfile`, resampled with
+  `librosa`, converted to log-mel tensors, and optionally cached under
+  `data/cache/features`.
+- Augmentations (time shift, SpecAugment, random EQ, synthetic reverb, ambient
+  beds, multi-source overlays, Gaussian noise) are toggled by the flags inside
+  `AugmentationConfig`. The cache auto-disables when any stochastic block is
+  active to prevent stale tensors.
+- Overlay/ambient pools are simple path lists; the extractor will randomly pick
+  clips, resample them, trim/pad to the target length, and mix them at the
+  configured gain range.
+
+Example:
+
+```python
+from pathlib import Path
+from signals.features import FeatureConfig, AugmentationConfig, FeatureExtractor
+
+feature_cfg = FeatureConfig()
+aug_cfg = AugmentationConfig(
+    enable_time_shift=True,
+    enable_specaugment=True,
+    enable_overlays=True,
+    overlay_paths=("output/danger_or_unclear_intentions/danger_or_unclear_intentions_0001.wav",),
+)
+extractor = FeatureExtractor(feature_cfg, aug_cfg)
+result = extractor.extract_from_file(Path("output/altering_course_starboard/altering_course_starboard_0001.wav"))
+print(result.features.shape, result.applied_augmentations)
+```
 
 ## Output structure & metadata
 

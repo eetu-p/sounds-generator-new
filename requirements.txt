@@ -2,5 +2,12 @@ numpy>=1.23
 soundfile>=0.12
 librosa>=0.10
 scipy>=1.10
+torch>=2.2
+torchaudio>=2.2
+pytorch-lightning>=2.3
+resampy>=0.4.3
+pandas>=2.2
+matplotlib>=3.8
+seaborn>=0.13
 
 

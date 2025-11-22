@@ -33,6 +33,24 @@ That command produces 50 randomised takes for every signal, stores them
 under `output/<signal-id>/<signal-id>_0001.wav`, and logs the per-blast
 metadata to `manifest.jsonl`.
 
+## Dockerized pipelines
+
+You can run the entire toolchain through Docker without installing Python on the host:
+
+```bash
+docker compose build
+# Generate a dataset
+docker compose run --rm sounds generate --count 50 --output output --manifest manifest.jsonl
+# Train the Lightning model
+docker compose run --rm sounds train --manifest manifest.jsonl --batch-size 32 --max-epochs 50 --output-dir runs/exp01
+# Produce the analysis plots
+docker compose run --rm sounds visualize --manifest manifest.jsonl --metrics runs/exp01/lightning_logs/version_1/metrics.csv --output-dir runs/visualizations
+```
+
+The compose file keeps `output/`, `runs/`, and cached features mounted on the host so you can inspect
+results between runs. Drop into an interactive shell via `docker compose run --rm sounds bash` if you
+need to chain multiple commands manually.
+
 ## CLI reference
 
 ```
@@ -132,6 +150,26 @@ extractor = FeatureExtractor(feature_cfg, aug_cfg)
 result = extractor.extract_from_file(Path("output/altering_course_starboard/altering_course_starboard_0001.wav"))
 print(result.features.shape, result.applied_augmentations)
 ```
+
+## Training the classifier
+
+- `train.py` wires the manifest, feature extractor, Lightning `SignalDataModule`,
+  and `SignalClassifier` dual-head model (class logits + CTC sequence decoder).
+- The default configuration reads `manifest.jsonl`, enables the stronger
+  augmentations only on the training split, and logs runs under `./runs`.
+- Example:
+
+```bash
+python train.py \
+  --manifest manifest.jsonl \
+  --batch-size 24 \
+  --max-epochs 40 \
+  --learning-rate 3e-4 \
+  --test-after-fit
+```
+
+Adjust `--precision` or `--devices` via Lightning environment variables if you
+have multiple GPUs.
 
 ## Output structure & metadata
 

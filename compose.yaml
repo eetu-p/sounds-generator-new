@@ -1,0 +1,18 @@
+services:
+  sounds:
+    build:
+      context: .
+    image: sounds-pipeline
+    volumes:
+      - .:/workspace
+      - ./runs:/workspace/runs
+      - ./output:/workspace/output
+      - ./data/cache:/workspace/data/cache
+    working_dir: /workspace
+    environment:
+      PYTORCH_ENABLE_MPS_FALLBACK: "1"
+      MPLCONFIGDIR: /workspace/.matplotlib
+      XDG_CACHE_HOME: /workspace/.cache
+    entrypoint: ["/workspace/docker/entrypoint.sh"]
+    command: ["repl"]
+

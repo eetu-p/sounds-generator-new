@@ -1,0 +1,124 @@
+{
+  "metadata": {
+    "source": "Kongsberg Specs.pdf",
+    "ruleset": "COLREG Rule 34 (Manoeuvring and Warning Signals)",
+    "short_duration_s": 1.0,
+    "long_duration_s": 5.5,
+    "gap_duration_s": 1.0,
+    "notes": "Durations reflect the briefing defaults (short ≈1s, long ≈5.5s, 1s gaps)."
+  },
+  "signals": [
+    {
+      "id": "altering_course_starboard",
+      "category": "manoeuvring",
+      "rule": "COLREG 34(a)",
+      "pattern": "S",
+      "sequence_seconds": [1.0],
+      "gap_scale": 1.0,
+      "description": "I am altering my course to STARBOARD",
+      "notes": "Single short blast."
+    },
+    {
+      "id": "altering_course_port",
+      "category": "manoeuvring",
+      "rule": "COLREG 34(a)",
+      "pattern": "SS",
+      "sequence_seconds": [1.0, 1.0],
+      "gap_scale": 1.0,
+      "description": "I am altering my course to PORT",
+      "notes": "Two short blasts."
+    },
+    {
+      "id": "operating_astern_propulsion",
+      "category": "manoeuvring",
+      "rule": "COLREG 34(a)",
+      "pattern": "SSS",
+      "sequence_seconds": [1.0, 1.0, 1.0],
+      "gap_scale": 1.0,
+      "description": "I am operating ASTERN propulsion",
+      "notes": "Three short blasts."
+    },
+    {
+      "id": "turning_fully_round_starboard",
+      "category": "manoeuvring",
+      "rule": "COLREG 34(a)",
+      "pattern": "SSSS",
+      "sequence_seconds": [1.0, 1.0, 1.0, 1.0],
+      "gap_scale": 1.0,
+      "description": "I am turning fully round to STARBOARD",
+      "notes": "Continuous short-blast train."
+    },
+    {
+      "id": "turning_fully_round_port",
+      "category": "manoeuvring",
+      "rule": "COLREG 34(a)",
+      "pattern": "SSSSL",
+      "sequence_seconds": [1.0, 1.0, 1.0, 1.0, 5.5],
+      "gap_scale": 1.0,
+      "description": "I am turning fully round to PORT",
+      "notes": "Finishes with a long blast."
+    },
+    {
+      "id": "danger_or_unclear_intentions",
+      "category": "warning",
+      "rule": "COLREG 34(d)",
+      "pattern": "SSSSS",
+      "sequence_seconds": [1.0, 1.0, 1.0, 1.0, 1.0],
+      "gap_scale": 0.5,
+      "description": "I do not understand your intentions; keep clear",
+      "notes": "Rapid series of at least five short blasts."
+    },
+    {
+      "id": "underway_or_blind_bend",
+      "category": "warning",
+      "rule": "COLREG 34(e)",
+      "pattern": "L",
+      "sequence_seconds": [5.5],
+      "gap_scale": 1.0,
+      "description": "I am about to get underway / enter the fairway or I am approaching a blind bend",
+      "notes": "Prolonged blast."
+    },
+    {
+      "id": "unable_to_manoeuvre",
+      "category": "restricted",
+      "rule": "COLREG 34(d)",
+      "pattern": "LSS",
+      "sequence_seconds": [5.5, 1.0, 1.0],
+      "gap_scale": 1.0,
+      "description": "I am unable to manoeuvre (not under command)",
+      "notes": "Long blast followed by two short blasts."
+    },
+    {
+      "id": "overtake_on_starboard",
+      "category": "overtaking",
+      "rule": "COLREG 34(c)",
+      "pattern": "LLS",
+      "sequence_seconds": [5.5, 5.5, 1.0],
+      "gap_scale": 1.0,
+      "description": "I intend to overtake you on your STARBOARD side",
+      "notes": "Two long blasts then a short blast."
+    },
+    {
+      "id": "overtake_on_port",
+      "category": "overtaking",
+      "rule": "COLREG 34(c)",
+      "pattern": "LLSS",
+      "sequence_seconds": [5.5, 5.5, 1.0, 1.0],
+      "gap_scale": 1.0,
+      "description": "I intend to overtake you on your PORT side",
+      "notes": "Two long blasts followed by two short blasts."
+    },
+    {
+      "id": "agreement_to_be_overtaken",
+      "category": "overtaking",
+      "rule": "COLREG 34(c)",
+      "pattern": "LSLS",
+      "sequence_seconds": [5.5, 1.0, 5.5, 1.0],
+      "gap_scale": 1.0,
+      "description": "I agree to be overtaken",
+      "notes": "Alternating long/short response."
+    }
+  ]
+}
+
+

@@ -5,10 +5,17 @@ import argparse
 import json
 import pathlib
 from dataclasses import dataclass
-from typing import Iterable
 
 import numpy as np
 import soundfile as sf
+
+from colreg_specs import (
+    SpecBundle,
+    SpecValidationError,
+    assert_instance_matches_spec,
+    load_spec_bundle,
+    validate_catalog,
+)
 
 
 @dataclass
@@ -31,21 +38,25 @@ class SynthSettings:
     target_peak: float = 0.95
 
 
-def load_signals(path: pathlib.Path) -> list[dict]:
+def load_signals(path: pathlib.Path, spec_bundle: SpecBundle) -> list[dict]:
     raw = json.loads(path.read_text())
+    validate_catalog(raw, spec_bundle)
+
     signals: list[dict] = []
     for entry in raw:
-        pattern = "".join(ch for ch in entry["pattern"].upper() if ch in {"S", "L"})
-        if not pattern:
-            continue
+        spec = spec_bundle.signals[entry["id"]]
         signals.append(
             {
-                "id": entry["id"],
-                "pattern": pattern,
-                "description": entry.get("description", ""),
-                "gap_scale": float(entry.get("gap_scale", 1.0)),
+                "id": spec.id,
+                "pattern": spec.pattern,
+                "description": entry.get("description", spec.description),
+                "gap_scale": spec.gap_scale,
+                "category": spec.category,
+                "rule": spec.rule,
+                "spec": spec,
             }
         )
+
     return signals
 
 
@@ -153,6 +164,12 @@ def parse_args() -> argparse.Namespace:
         help="Path to the JSON file describing signal patterns.",
     )
     parser.add_argument(
+        "--spec-map",
+        type=pathlib.Path,
+        default=pathlib.Path("data/specs/colreg_map.json"),
+        help="Path to the canonical COLREG spec map used for validation.",
+    )
+    parser.add_argument(
         "--signal",
         dest="signals",
         action="append",
@@ -202,7 +219,15 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    signals = load_signals(args.signals_file)
+    try:
+        spec_bundle = load_spec_bundle(args.spec_map)
+    except SpecValidationError as exc:
+        raise SystemExit(f"Failed to load spec map: {exc}") from exc
+
+    try:
+        signals = load_signals(args.signals_file, spec_bundle)
+    except SpecValidationError as exc:
+        raise SystemExit(f"Signal definition error: {exc}") from exc
     if not signals:
         raise SystemExit(f"No signals defined in {args.signals_file}")
 
@@ -238,16 +263,18 @@ def main() -> None:
 
     try:
         for signal in signals:
+            spec = signal["spec"]
             signal_dir = args.output / signal["id"]
             ensure_dir(signal_dir)
 
             for idx in range(args.count):
                 audio, metadata = synthesize_pattern(
-                    signal["pattern"],
+                    spec.pattern,
                     cfg=cfg,
                     rng=rng,
-                    gap_scale=signal["gap_scale"],
+                    gap_scale=spec.gap_scale,
                 )
+                assert_instance_matches_spec(metadata, spec)
                 filename = f"{signal['id']}_{idx + 1:04d}.wav"
                 filepath = signal_dir / filename
                 sf.write(filepath, audio, cfg.sample_rate)
@@ -257,8 +284,11 @@ def main() -> None:
                         "file": str(filepath.resolve()),
                         "signal_id": signal["id"],
                         "description": signal["description"],
-                        "pattern": signal["pattern"],
-                        "gap_scale": signal["gap_scale"],
+                        "pattern": spec.pattern,
+                        "gap_scale": spec.gap_scale,
+                        "category": signal["category"],
+                        "rule": signal["rule"],
+                        "sequence_seconds": list(spec.sequence_seconds),
                         "sample_rate": cfg.sample_rate,
                         "blasts": metadata,
                     }

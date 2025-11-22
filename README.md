@@ -6,6 +6,8 @@ clips that you can feed into a model.
 
 It contains:
 
+- `data/specs/colreg_map.json` – canonical COLREG Rule 34 mapping (pattern,
+  durations, rule references, permissible gaps).
 - `signals.json` – every signal in the briefing (pattern + description).
 - `generate_signals.py` – synthesiser/CLI that randomises horn timbre,
   duration, loudness, vibrato and noise for each blast, then writes
@@ -43,6 +45,8 @@ Key options:
 - `--output ./dataset` → root folder for `.wav` files.
 - `--manifest ./dataset/manifest.jsonl` → write one JSON record per clip
   (path, pattern, actual durations, carrier frequencies, vibrato, etc.).
+- `--spec-map data/specs/colreg_map.json` → change or verify the canonical
+  COLREG reference used for validation.
 - `--seed 1234` → make the run deterministic.
 - `--short-duration / --long-duration / --gap-duration` → override the
   baseline timing in seconds.
@@ -54,16 +58,17 @@ Run `python generate_signals.py -h` to see every flag.
 
 ## Extending or tweaking the patterns
 
-`signals.json` drives everything. Each entry accepts:
+`signals.json` remains a convenient subset/alias list, but the source of truth
+is `data/specs/colreg_map.json`. Each entry in `signals.json` accepts:
 
 - `id` – file/manifest prefix.
 - `description` – human-readable label (propagated into the manifest).
 - `pattern` – combination of `S` (short ≈1 s) and `L` (long ≈5.5 s).
-- `gap_scale` (optional) – multiplier applied to the global gap (used for
-  the “rapid” danger signal so it sounds tighter).
+- `gap_scale` (legacy) – preserved for backward compatibility, but spacing is
+  now taken from the spec map (edit `colreg_map.json` to change it).
 
-Update or add entries if you need alternative timings (e.g. country-specific
-signals) and rerun the generator; no code changes required.
+Update the spec map if you need alternative timings or pattern approvals; the
+generator validates every manifest row against it before writing datasets.
 
 ## Output structure & metadata
 

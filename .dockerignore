@@ -11,8 +11,6 @@ __pycache__
 *.db
 .DS_Store
 runs
-output
 data/cache/features
-*.wav
 
 

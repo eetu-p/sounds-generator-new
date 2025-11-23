@@ -244,6 +244,14 @@ def synthesize_pattern(
     metadata: list[dict] = []
 
     for idx, symbol in enumerate(pattern):
+        if symbol == "_":
+            # Handle "longer pause" (3-6 seconds)
+            pause_duration = rng.uniform(3.0, 6.0)
+            pause_samples = max(1, int(cfg.sample_rate * pause_duration))
+            segments.append(np.zeros(pause_samples, dtype=np.float64))
+            # Pause does not generate a blast metadata entry
+            continue
+
         base_duration = cfg.short_duration if symbol == "S" else cfg.long_duration
         duration = apply_fractional_jitter(base_duration, cfg.duration_jitter, rng)
         duration = apply_relative_rnd(
@@ -275,12 +283,19 @@ def synthesize_pattern(
         )
 
         if idx != len(pattern) - 1:
-            gap_seconds = cfg.gap_duration * gap_scale
-            gap_seconds = apply_relative_rnd(
-                gap_seconds, cfg.gap_rnd_min, cfg.gap_rnd_max, rng
-            )
-            gap_samples = max(1, int(cfg.sample_rate * gap_seconds))
-            segments.append(np.zeros(gap_samples, dtype=np.float64))
+            # Only add standard gap if next symbol is NOT "_"
+            # (because "_" serves as a gap/pause itself)
+            next_symbol = pattern[idx + 1]
+            if next_symbol != "_":
+                gap_seconds = cfg.gap_duration * gap_scale
+                gap_seconds = apply_relative_rnd(
+                    gap_seconds, cfg.gap_rnd_min, cfg.gap_rnd_max, rng
+                )
+                gap_samples = max(1, int(cfg.sample_rate * gap_seconds))
+                segments.append(np.zeros(gap_samples, dtype=np.float64))
+
+    if not segments:
+        return np.zeros(0, dtype=np.float32), metadata
 
     audio = np.concatenate(segments)
     if cfg.noise_std > 0:
@@ -346,23 +361,23 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--sample-rate", type=int, default=44_100)
     parser.add_argument("--short-duration", type=float, default=1.0)
-    parser.add_argument("--long-duration", type=float, default=5.5)
+    parser.add_argument("--long-duration", type=float, default=4.0)
     parser.add_argument("--gap-duration", type=float, default=1.0)
-    parser.add_argument("--duration-jitter", type=float, default=0.08)
+    parser.add_argument("--duration-jitter", type=float, default=0.05)
     parser.add_argument(
         "--duration-rnd-min",
         type=float,
-        default=-0.5,
+        default=-0.2,
         help="Lower bound for multiplicative duration randomness (value > -1).",
     )
     parser.add_argument(
         "--duration-rnd-max",
         type=float,
-        default=1.0,
+        default=0.2,
         help="Upper bound for multiplicative duration randomness.",
     )
-    parser.add_argument("--frequency-min", type=float, default=160.0)
-    parser.add_argument("--frequency-max", type=float, default=210.0)
+    parser.add_argument("--frequency-min", type=float, default=70.0)
+    parser.add_argument("--frequency-max", type=float, default=900.0)
     parser.add_argument("--amplitude-jitter", type=float, default=0.12)
     parser.add_argument("--noise-std", type=float, default=0.004)
     parser.add_argument("--target-peak", type=float, default=0.95)
@@ -375,13 +390,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--gap-rnd-min",
         type=float,
-        default=-0.5,
+        default=-0.2,
         help="Lower bound for multiplicative gap randomness (value > -1).",
     )
     parser.add_argument(
         "--gap-rnd-max",
         type=float,
-        default=1.0,
+        default=0.2,
         help="Upper bound for multiplicative gap randomness.",
     )
     parser.add_argument(

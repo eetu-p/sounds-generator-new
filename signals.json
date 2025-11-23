@@ -16,12 +16,12 @@
   },
   {
     "id": "turning_fully_round_starboard",
-    "pattern": "SSSS",
+    "pattern": "SSSS_S",
     "description": "I am turning fully round to STARBOARD"
   },
   {
     "id": "turning_fully_round_port",
-    "pattern": "SSSSL",
+    "pattern": "SSSS_SS",
     "description": "I am turning fully round to PORT"
   },
   {

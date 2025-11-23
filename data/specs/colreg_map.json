@@ -42,21 +42,21 @@
       "id": "turning_fully_round_starboard",
       "category": "manoeuvring",
       "rule": "COLREG 34(a)",
-      "pattern": "SSSS",
-      "sequence_seconds": [1.0, 1.0, 1.0, 1.0],
+      "pattern": "SSSS_S",
+      "sequence_seconds": [1.0, 1.0, 1.0, 1.0, 1.0],
       "gap_scale": 1.0,
       "description": "I am turning fully round to STARBOARD",
-      "notes": "Continuous short-blast train."
+      "notes": "Four short blasts, pause, one short blast."
     },
     {
       "id": "turning_fully_round_port",
       "category": "manoeuvring",
       "rule": "COLREG 34(a)",
-      "pattern": "SSSSL",
-      "sequence_seconds": [1.0, 1.0, 1.0, 1.0, 5.5],
+      "pattern": "SSSS_SS",
+      "sequence_seconds": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
       "gap_scale": 1.0,
       "description": "I am turning fully round to PORT",
-      "notes": "Finishes with a long blast."
+      "notes": "Four short blasts, pause, two short blasts."
     },
     {
       "id": "danger_or_unclear_intentions",
@@ -120,5 +120,3 @@
     }
   ]
 }
-
-

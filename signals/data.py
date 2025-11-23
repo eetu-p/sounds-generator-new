@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from collections import Counter
 from typing import Sequence
 
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 import torch.nn.functional as F
 
 from signals.features import AugmentationConfig, FeatureConfig, FeatureExtractor
@@ -132,6 +133,8 @@ try:
             num_workers: int = 4,
             pin_memory: bool = True,
             use_cache: bool = True,
+            balance_batches: bool = True,
+            compute_class_weights: bool = True,
         ) -> None:
             super().__init__()
             self.manifest_path = Path(manifest_path)
@@ -150,9 +153,13 @@ try:
             self.num_workers = num_workers
             self.pin_memory = pin_memory
             self.use_cache = use_cache
+            self.balance_batches = balance_batches
+            self.compute_class_weights = compute_class_weights
             self.entries_by_split: dict[str, list[ManifestRecord]] = {}
             self.label_to_index: dict[str, int] = {}
             self.class_names: list[str] = []
+            self.train_sample_weights: torch.Tensor | None = None
+            self.class_weight_vector: list[float] | None = None
 
         def setup(self, stage: str | None = None) -> None:
             entries = load_manifest(self.manifest_path)
@@ -167,6 +174,33 @@ try:
                     self.entries_by_split[split].append(entry)
             self.class_names = sorted(label_set)
             self.label_to_index = {label: idx for idx, label in enumerate(self.class_names)}
+            self._prepare_sampling_metadata()
+
+        def _prepare_sampling_metadata(self) -> None:
+            train_entries = self.entries_by_split.get("train", [])
+            if not train_entries:
+                self.train_sample_weights = None
+                self.class_weight_vector = None
+                return
+            label_counts = Counter(entry.signal_id for entry in train_entries)
+            if self.balance_batches and label_counts:
+                sample_weights = [1.0 / label_counts[entry.signal_id] for entry in train_entries]
+                self.train_sample_weights = torch.tensor(sample_weights, dtype=torch.double)
+            else:
+                self.train_sample_weights = None
+            if self.compute_class_weights and label_counts:
+                total = sum(label_counts.values())
+                num_classes = len(self.class_names) if self.class_names else 1
+                class_weights: list[float] = []
+                for label in self.class_names:
+                    freq = label_counts.get(label, 0)
+                    if freq == 0:
+                        class_weights.append(0.0)
+                    else:
+                        class_weights.append(total / (num_classes * freq))
+                self.class_weight_vector = class_weights
+            else:
+                self.class_weight_vector = None
 
         def _dataset_for_split(self, split: str) -> SignalManifestDataset:
             entries = self.entries_by_split.get(split, [])
@@ -183,10 +217,21 @@ try:
             )
 
         def train_dataloader(self) -> DataLoader:
+            dataset = self._dataset_for_split("train")
+            sampler = None
+            shuffle = True
+            if self.balance_batches and self.train_sample_weights is not None:
+                sampler = WeightedRandomSampler(
+                    weights=self.train_sample_weights,
+                    num_samples=len(self.train_sample_weights),
+                    replacement=True,
+                )
+                shuffle = False
             return DataLoader(
-                self._dataset_for_split("train"),
+                dataset,
                 batch_size=self.batch_size,
-                shuffle=True,
+                shuffle=shuffle,
+                sampler=sampler,
                 num_workers=self.num_workers,
                 pin_memory=self.pin_memory,
                 collate_fn=_collate_batch,

@@ -2,17 +2,20 @@ services:
   sounds:
     build:
       context: .
-    image: sounds-pipeline
+    image: demo
     volumes:
       - .:/workspace
       - ./runs:/workspace/runs
       - ./output:/workspace/output
       - ./data/cache:/workspace/data/cache
     working_dir: /workspace
+    shm_size: '2gb'
     environment:
       PYTORCH_ENABLE_MPS_FALLBACK: "1"
       MPLCONFIGDIR: /workspace/.matplotlib
       XDG_CACHE_HOME: /workspace/.cache
     entrypoint: ["/workspace/docker/entrypoint.sh"]
     command: ["repl"]
+    tty: true
+    stdin_open: true
 

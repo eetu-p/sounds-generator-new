@@ -28,7 +28,7 @@ class SpecBundle:
 
 
 def _normalize_pattern(raw: str) -> str:
-    pattern = "".join(ch for ch in raw.upper() if ch in {"S", "L"})
+    pattern = "".join(ch for ch in raw.upper() if ch in {"S", "L", "_"})
     if not pattern:
         raise SpecValidationError("Signal pattern must contain at least one S or L.")
     return pattern
@@ -52,7 +52,7 @@ def load_spec_bundle(path: pathlib.Path) -> SpecBundle:
         except (TypeError, ValueError) as exc:
             raise SpecValidationError(f"Invalid duration in spec entry {entry}") from exc
 
-        if len(durations) != len(pattern):
+        if len(durations) != len(pattern.replace("_", "")):
             raise SpecValidationError(
                 f"Pattern length mismatch for {entry_id}: {pattern} vs {durations}"
             )
@@ -106,7 +106,7 @@ def validate_catalog(
 
 def assert_instance_matches_spec(blasts: list[dict], spec: SignalSpec) -> None:
     observed = "".join(str(b.get("symbol", "")).upper() for b in blasts)
-    if observed != spec.pattern:
+    if observed != spec.pattern.replace("_", ""):
         raise SpecValidationError(
             f"Generated blast sequence {observed} does not match spec {spec.pattern}."
         )

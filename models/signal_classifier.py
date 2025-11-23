@@ -18,6 +18,7 @@ class ModelConfig:
     lr: float = 3e-4
     weight_decay: float = 1e-4
     ctc_weight: float = 0.3
+    class_weights: Sequence[float] | None = None
 
 
 class ConvBlock(nn.Module):
@@ -42,6 +43,13 @@ class SignalClassifier(pl.LightningModule):
         self.save_hyperparameters(ignore=["class_names"])
         self.cfg = cfg
         self.class_names = list(class_names)
+        if cfg.class_weights is not None:
+            weight_tensor = torch.tensor(cfg.class_weights, dtype=torch.float32)
+            self.register_buffer("class_weights", weight_tensor)
+            self._use_class_weights = True
+        else:
+            self.class_weights = None
+            self._use_class_weights = False
         in_channels = 1
         strides = [(1, 2), (2, 2), (1, 2), (1, 2)]
         blocks = []
@@ -92,7 +100,8 @@ class SignalClassifier(pl.LightningModule):
         feature_lengths = batch["feature_lengths"]
         labels = batch["labels"]
         class_logits, seq_log_probs, reduced_lengths = self(features, feature_lengths)
-        loss_cls = F.cross_entropy(class_logits, labels)
+        weight = self.class_weights if self._use_class_weights else None
+        loss_cls = F.cross_entropy(class_logits, labels, weight=weight)
         token_targets = batch["token_targets"]
         token_lengths = batch["token_lengths"]
         if token_targets.numel() > 0:

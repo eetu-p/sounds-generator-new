@@ -29,6 +29,6 @@ RUN mkdir -p /workspace/runs /workspace/data/cache/features /tmp/matplotlib /tmp
     chmod +x docker/entrypoint.sh
 
 ENTRYPOINT ["/workspace/docker/entrypoint.sh"]
-CMD ["repl"]
+CMD ["demo"]
 
 

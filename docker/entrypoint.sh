@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $# -gt 0 && "$1" == -* ]]; then
+  set -- demo "$@"
+fi
+
 cmd="${1:-repl}"
 if [[ $# -gt 0 ]]; then
   shift
@@ -12,6 +16,18 @@ case "${cmd}" in
     ;;
   train)
     exec python train.py "$@"
+    ;;
+  parse)
+    exec python parse.py "$@"
+    ;;
+  demo)
+    exec python demo.py "$@"
+    ;;
+  train_parsed)
+    exec python train_parsed.py "$@"
+    ;;
+  infer)
+    exec python infer.py "$@"
     ;;
   visualize|viz)
     exec python analysis/visualize_data.py "$@"
